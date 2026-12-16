@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Quản trị (Admin) – Rovix Café</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="top" id="top"></div>
+<div class="admin-shell">
+  <aside class="sidebar" id="tabs"></aside>
+  <main class="admin-main" id="view"></main>
+</div>
+
+<script src="js/common.js"></script>
+<script>
+let me;
+const A = ['admin'];
+const TABS = [
+  ['tongquan', '📊 Tổng quan', A],
+  ['thucdon', '☕ Thực đơn & Công thức', A],
+  ['kho', '📦 Kho & Nhà cung cấp', ['admin', 'kho']],
+  ['ban', '🪑 Bàn & Mã QR', A],
+  ['khuyenmai', '🏷️ Khuyến mãi & Đánh giá', A],
+  ['donhang', '🧾 Đơn hàng & Ca', A],
+  ['doisoat', '🏦 Đối soát chuyển khoản', A],
+  ['khach', '⭐ Khách hàng', A],
+  ['nhanvien', '👥 Nhân viên & Tài khoản', A],
+  ['tro_ly', '🤖 Trợ lý AI', ['admin', 'kho']],
+  ['caidat', '⚙️ Cài đặt & Nhật ký', A],
+];
+const PER = { hom_nay: 'Hôm nay', hom_qua: 'Hôm qua', '7_ngay': '7 ngày', '30_ngay': '30 ngày' };
+const V = {};
+
+V.tongquan = async el => {
+  const per = V.per || 'hom_nay';
+  const [s, days, items, al, hours] = await Promise.all([
+    api('/api/reports/summary?period=' + per),
+    api('/api/reports/by-day?days=7'),
+    api('/api/reports/by-item?period=' + per),
+    api('/api/reports/alerts'),
+    api('/api/reports/by-hour?period=7_ngay'),
+  ]);
+  const maxD = Math.max(1, ...days.map(d => d.revenue));
+  const maxH = Math.max(1, ...hours.map(h => h.orders));
+  el.innerHTML = `<div class="anim-in">
+    <div class="row" style="margin-bottom:16px">
+      <div class="row fit" style="gap:6px">${Object.entries(PER).map(([k, v]) => `<button class="fit sm ${k === per ? '' : 'ghost'}" data-per="${k}">${v}</button>`).join('')}</div>
+      <span></span>
+      <a class="fit btn sm accent" href="/api/reports/export.csv?period=${per}">⬇ Xuất CSV</a>
+    </div>
+    <div class="grid g4">
+      <div class="card kpi"><div class="kpi-head"><span class="l">Doanh thu</span><span class="kpi-ico">💰</span></div><div class="v">${money(s.revenue)}</div><div class="small muted">${s.orders} đơn · TB ${money(s.avg_order)}/đơn</div></div>
+      <div class="card kpi"><div class="kpi-head"><span class="l">Lãi gộp</span><span class="kpi-ico">📈</span></div><div class="v" style="color:var(--ok)">${money(s.gross_profit)}</div><div class="small muted">Biên lãi ${s.margin_pct}% · vốn ${money(s.cost)}</div></div>
+      <div class="card kpi"><div class="kpi-head"><span class="l">Tiền mặt / CK</span><span class="kpi-ico">💳</span></div><div class="v" style="font-size:1.15rem">${money(s.cash)} / ${money(s.qr)}</div><div class="small muted">${s.items_sold} ly đã bán</div></div>
+      <div class="card kpi"><div class="kpi-head"><span class="l">Cảnh báo</span><span class="kpi-ico">⚠️</span></div><div class="v" style="color:${(al.low.length + al.expiring.length + al.margin.length) ? 'var(--bad)' : 'var(--ok)'}">${al.low.length + al.expiring.length + al.margin.length}</div><div class="small muted">${al.low.length} sắp hết · ${al.expiring.length} hạn dùng · ${al.margin.length} biên lãi</div></div>
+    </div>
+    <div class="grid g2">
+      <div class="card"><h3>Doanh thu 7 ngày gần nhất</h3><div class="bars">${days.map(d => `<div style="height:${d.revenue / maxD * 100}%" title="${d.date}: ${money(d.revenue)}"><span>${d.date.slice(8)}/${d.date.slice(5, 7)}</span></div>`).join('')}</div><div style="height:24px"></div></div>
+      <div class="card"><h3>Khung giờ cao điểm (7 ngày)</h3><div class="bars">${hours.length ? hours.map(h => `<div style="height:${h.orders / maxH * 100}%;background:linear-gradient(180deg,#3b82f6,#1d4ed8)" title="${h.hour}h: ${h.orders} đơn"><span>${h.hour}h</span></div>`).join('') : '<p class="muted small" style="margin:auto">Chưa có giao dịch</p>'}</div><div style="height:24px"></div></div>
+    </div>
+    <div class="grid g2">
+      <div class="card"><h3>Top món theo doanh thu – ${PER[per]}</h3>
+        <table><tr><th>Món</th><th class="n">SL</th><th class="n">Doanh thu</th><th class="n">Biên lãi</th></tr>
+        ${items.slice(0, 10).map(i => `<tr><td><b>${esc(i.name)}</b> <span class="tag">${i.size}</span></td><td class="n">${i.qty}</td><td class="n">${money(i.revenue)}</td><td class="n"><span class="tag ${i.margin_pct < 60 ? 'warn' : 'ok'}">${i.margin_pct}%</span></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Chưa có đơn hàng thực tế</td></tr>'}</table>
+      </div>
+      <div class="card"><h3>Cảnh báo vận hành</h3>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${al.low.map(x => `<div><span class="tag bad">Sắp hết</span> <b>${esc(x.name)}</b>: còn ${x.stock} ${x.unit} (tối thiểu ${x.min_stock})</div>`).join('')}
+          ${al.expiring.map(x => `<div><span class="tag warn">${x.expired ? 'Đã hết hạn' : 'Sắp hết hạn'}</span> <b>${esc(x.name)}</b>: ${x.qty} ${x.unit}, hạn ${x.next_expiry}</div>`).join('')}
+          ${al.margin.map(x => `<div><span class="tag warn">Biên lãi thấp</span> <b>${esc(x.name)} ${x.size}</b>: ${x.margin_pct}% (ngưỡng ${x.threshold_pct}%)</div>`).join('')}
+          ${!al.low.length && !al.expiring.length && !al.margin.length ? '<p class="muted">Mọi chỉ số đều ổn định.</p>' : ''}
+        </div>
+      </div>
+    </div>
+  </div>`;
+  $$('[data-per]', el).forEach(b => b.onclick = () => { V.per = b.dataset.per; show('tongquan'); });
+};
+
+V.thucdon = async el => {
+  const [menu, ings, imgs] = await Promise.all([api('/api/menu?all=1'), api('/api/ingredients'), api('/api/images/menu')]);
+  el.innerHTML = `<div class="card anim-in">
+    <div class="row" style="margin-bottom:12px"><h2>Thực đơn &amp; Công thức (${menu.length} món)</h2><button class="fit accent" id="newItem">+ Thêm món mới</button></div>
+    <table><tr><th>Hình ảnh</th><th>Món</th><th>Nhóm</th><th>Size · Giá · Vốn · Biên lãi</th><th class="right">Thao tác</th></tr>
+    ${menu.map(m => `<tr>
+      <td style="width:68px"><img src="${esc(m.image_url || FALLBACK_IMG)}" style="width:56px;height:56px;object-fit:cover;border-radius:10px;border:1px solid var(--line)" onerror="this.src='${FALLBACK_IMG}'"></td>
+      <td><b>${esc(m.name)}</b>${m.active ? '' : ' <span class="tag bad">Ngừng bán</span>'}<div class="small muted">${esc(m.description)}</div></td>
+      <td><span class="tag">${esc(m.category)}</span></td>
+      <td class="small">${m.sizes.map(s => `${s.size}: <b>${money(s.price)}</b> · vốn ${money(s.cost)} · <span class="tag ${s.margin < 62 ? 'warn' : 'ok'}">${s.margin}%</span>`).join('<br>')}</td>
+      <td class="right"><button class="sm ghost" data-e="${m.id}">Sửa</button> <button class="sm bad" data-del="${m.id}">Xóa</button></td>
+    </tr>`).join('')}</table>
+  </div>`;
+
+  const edit = async id => {
+    const m = id ? menu.find(x => x.id === id) : { name: '', category: 'Cà phê', description: '', image_url: imgs[0] || FALLBACK_IMG, active: 1, sizes: [{ size: 'M', price: 30000 }, { size: 'L', price: 36000 }] };
+    const rec = {}; for (const s of m.sizes) rec[s.size] = id ? await api(`/api/menu/${id}/recipe?size=${s.size}`) : [];
+    const opt = sel => ings.map(i => `<option value="${i.id}" ${i.id === sel ? 'selected' : ''}>${esc(i.name)} (${i.unit})</option>`).join('');
+    const box = modal(`<h2>${id ? esc(m.name) : 'Thêm món mới'}</h2>
+      <div class="row"><div><label>Tên món</label><input id="n" value="${esc(m.name)}"></div><div><label>Nhóm</label><input id="c" value="${esc(m.category)}"></div></div>
+      <label>Mô tả ngắn</label><input id="d" value="${esc(m.description)}">
+      <label>Hình ảnh món</label>
+      <div class="row">
+        <select id="imgSel">${imgs.map(u => `<option value="${esc(u)}" ${u === m.image_url ? 'selected' : ''}>${u.split('/').pop()}</option>`).join('')}</select>
+        <input id="imgUrl" value="${esc(m.image_url || '')}" placeholder="/images/menu/...">
+      </div>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="a" style="width:auto" ${m.active ? 'checked' : ''}> Đang bán</label>
+      ${m.sizes.map(s => `<div class="card" style="background:var(--bg);margin-top:10px" data-size="${s.size}">
+        <div class="row"><b class="fit">Size ${s.size}</b><input class="price" type="number" step="1000" value="${s.price}"></div>
+        <div class="lines">${(rec[s.size].length ? rec[s.size] : [{}]).map(r => `<div class="row rl" style="margin-top:6px"><select class="ing">${opt(r.ingredient_id)}</select><input class="q fit" style="width:90px" type="number" step="0.1" value="${r.qty || ''}" placeholder="SL"></div>`).join('')}</div>
+        <button class="sm ghost addl" style="margin-top:6px">+ nguyên liệu</button>
+      </div>`).join('')}
+      <button class="ok" id="save">Lưu món &amp; Công thức</button>`);
+    $('#imgSel', box).onchange = e => { $('#imgUrl', box).value = e.target.value; };
+    $$('.addl', box).forEach(b => b.onclick = () => b.previousElementSibling.insertAdjacentHTML('beforeend', `<div class="row rl" style="margin-top:6px"><select class="ing">${opt()}</select><input class="q fit" style="width:90px" type="number" step="0.1" placeholder="SL"></div>`));
+    $('#save', box).onclick = tryRun(async () => {
+      const sizes = $$('[data-size]', box).map(c => ({ size: c.dataset.size, price: +$('.price', c).value }));
+      const recipes = {}; $$('[data-size]', box).forEach(c => recipes[c.dataset.size] = $$('.rl', c).map(r => ({ ingredient_id: +$('.ing', r).value, qty: +$('.q', r).value })).filter(l => l.qty > 0));
+      await api('/api/menu', { body: { id, name: $('#n', box).value, category: $('#c', box).value, description: $('#d', box).value, image_url: $('#imgUrl', box).value.trim(), active: $('#a', box).checked, sizes, recipes } });
+      box.remove(); toast('Đã lưu món'); show('thucdon');
+    });
+  };
+  $$('[data-e]', el).forEach(b => b.onclick = tryRun(() => edit(+b.dataset.e)));
+  $$('[data-del]', el).forEach(b => b.onclick = tryRun(async () => {
+    if (!confirm('Xóa món này khỏi thực đơn?')) return;
+    const r = await api('/api/menu/' + b.dataset.del, { method: 'DELETE' });
+    toast(r.soft ? 'Món đã có đơn nên chuyển sang Ngừng bán' : 'Đã xóa món'); show('thucdon');
+  }));
+  $('#newItem', el).onclick = tryRun(() => edit(null));
+};
+
+V.kho = async el => {
+  const [ings, sup, re, moves] = await Promise.all([api('/api/ingredients'), api('/api/suppliers'), api('/api/reports/reorder'), api('/api/stock/moves')]);
+  el.innerHTML = `<div class="anim-in">
+    <div class="row" style="margin-bottom:14px">
+      <button class="fit ok" id="rcv">+ Nhập kho</button>
+      <button class="fit accent" id="addIng">+ Thêm nguyên liệu</button>
+      <button class="fit ghost" id="waste">🗑 Hủy hàng</button>
+      <button class="fit ghost" id="take">📋 Kiểm kê</button>
+      <button class="fit ghost" id="addSup">🚚 + Nhà cung cấp</button>
+      <span></span>
+    </div>
+    <div class="card">
+      <h2>Tồn kho Nguyên liệu (${ings.length})</h2>
+      <table><tr><th>Nguyên liệu</th><th class="n">Tồn hiện tại</th><th class="n">Tối thiểu</th><th>Hạn gần nhất</th><th class="n">Giá nhập gần nhất</th><th class="right">Thao tác</th></tr>
+      ${ings.map(i => `<tr>
+        <td><b>${esc(i.name)}</b> ${i.low ? '<span class="tag bad">Sắp hết</span>' : ''} ${i.expired ? '<span class="tag bad">Hết hạn</span>' : i.expiring ? '<span class="tag warn">Sắp hết hạn</span>' : ''}</td>
+        <td class="n"><b>${i.stock.toLocaleString('vi-VN')} ${i.unit}</b></td>
+        <td class="n">${i.min_stock.toLocaleString('vi-VN')}</td>
+        <td>${i.next_expiry || '-'}</td>
+        <td class="n">${money(i.last_cost)}/${i.unit}</td>
+        <td class="right">
+          <button class="sm ghost" data-b="${i.id}">Lô</button>
+          <button class="sm ghost" data-ei="${i.id}">Sửa</button>
+          <button class="sm bad" data-di="${i.id}">Xóa</button>
+        </td>
+      </tr>`).join('')}</table>
+    </div>
+    <div class="grid g2">
+      <div class="card"><h3>Gợi ý nhập hàng (5 ngày tới)</h3>
+        <table><tr><th>Nguyên liệu</th><th class="n">Dùng/ngày</th><th class="n">Cần nhập</th></tr>
+        ${re.map(r => `<tr><td>${esc(r.name)}</td><td class="n">${r.per_day} ${r.unit}</td><td class="n"><b>${r.suggest.toLocaleString('vi-VN')} ${r.unit}</b></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Đủ dùng trong 5 ngày tới</td></tr>'}</table>
+      </div>
+      <div class="card"><h3>Nhà cung cấp (${sup.length})</h3>
+        <table><tr><th>Tên nhà cung cấp</th><th>SĐT</th><th class="right">Thao tác</th></tr>
+        ${sup.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.phone || '-')}</td><td class="right"><button class="sm ghost" data-es="${s.id}">Sửa</button> <button class="sm bad" data-ds="${s.id}">Xóa</button></td></tr>`).join('')}</table>
+      </div>
+    </div>
+    <div class="card"><h3>Lịch sử Nhập / Hủy / Kiểm kê</h3>
+      <table><tr><th>Thời gian</th><th>Loại</th><th>Nguyên liệu</th><th class="n">SL</th><th>Ghi chú</th></tr>
+      ${moves.slice(0, 15).map(m => `<tr><td class="small">${m.created_at.slice(5, 16)}</td><td><span class="tag">${m.type}</span></td><td>${esc(m.name)}</td><td class="n">${m.qty} ${m.unit}</td><td class="small">${esc(m.note || '')}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Chưa có</td></tr>'}</table>
+    </div>
+  </div>`;
+
+  const ingModal = (i = {}) => {
+    const m = modal(`<h2>${i.id ? 'Sửa nguyên liệu' : 'Thêm nguyên liệu mới'}</h2>
+      <div class="row"><div><label>Tên nguyên liệu</label><input id="in" value="${esc(i.name || '')}"></div><div><label>Đơn vị (g, ml, cái...)</label><input id="iu" value="${esc(i.unit || 'g')}"></div></div>
+      <div class="row"><div><label>Tồn tối thiểu</label><input id="im" type="number" value="${i.min_stock ?? 0}"></div><div><label>Giá vốn/đơn vị (đ)</label><input id="ic" type="number" value="${i.last_cost ?? 0}"></div></div>
+      <button class="ok" id="go" style="margin-top:14px">Lưu nguyên liệu</button>`);
+    $('#go', m).onclick = tryRun(async () => {
+      const body = { name: $('#in', m).value, unit: $('#iu', m).value, min_stock: $('#im', m).value, last_cost: $('#ic', m).value };
+      await api(i.id ? '/api/ingredients/' + i.id : '/api/ingredients', { method: i.id ? 'PUT' : 'POST', body });
+      m.remove(); toast('Đã lưu nguyên liệu'); show('kho');
+    });
+  };
+  $('#addIng', el).onclick = () => ingModal();
+  $$('[data-ei]', el).forEach(b => b.onclick = () => ingModal(ings.find(x => x.id === +b.dataset.ei)));
+  $$('[data-di]', el).forEach(b => b.onclick = tryRun(async () => {
+    if (!confirm('Xóa nguyên liệu này?')) return;
+    await api('/api/ingredients/' + b.dataset.di, { method: 'DELETE' });
+    toast('Đã xóa nguyên liệu'); show('kho');
+  }));
+
+  const supModal = (s = {}) => {
+    const m = modal(`<h2>${s.id ? 'Sửa Nhà cung cấp' : 'Thêm Nhà cung cấp'}</h2><label>Tên nhà cung cấp</label><input id="sn" value="${esc(s.name || '')}"><label>Số điện thoại</label><input id="sp" value="${esc(s.phone || '')}"><button class="ok" id="go" style="margin-top:14px">Lưu</button>`);
+    $('#go', m).onclick = tryRun(async () => {
+      await api(s.id ? '/api/suppliers/' + s.id : '/api/suppliers', { method: s.id ? 'PUT' : 'POST', body: { name: $('#sn', m).value, phone: $('#sp', m).value } });
+      m.remove(); toast('Đã lưu nhà cung cấp'); show('kho');
+    });
+  };
+  $('#addSup', el).onclick = () => supModal();
+  $$('[data-es]', el).forEach(b => b.onclick = () => supModal(sup.find(x => x.id === +b.dataset.es)));
+  $$('[data-ds]', el).forEach(b => b.onclick = tryRun(async () => {
+    if (!confirm('Xóa nhà cung cấp này?')) return;
+    await api('/api/suppliers/' + b.dataset.ds, { method: 'DELETE' });
+    toast('Đã xóa nhà cung cấp'); show('kho');
+  }));
+
+  const ingOpt = ings.map(i => `<option value="${i.id}">${esc(i.name)} (${i.unit})</option>`).join('');
+  $('#rcv', el).onclick = () => {
+    const m = modal(`<h2>Phiếu nhập kho</h2><label>Nguyên liệu</label><select id="i">${ingOpt}</select><label>Nhà cung cấp</label><select id="s">${sup.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
+      <div class="row"><div><label>Số lượng</label><input id="q" type="number" step="0.1"></div><div><label>Đơn giá (đ/đơn vị)</label><input id="c" type="number" step="1"></div></div>
+      <div class="row"><div><label>Hạn sử dụng</label><input id="e" type="date"></div><div><label>Số hóa đơn</label><input id="r"></div></div><button class="ok" id="go" style="margin-top:14px">Lưu phiếu nhập</button>`);
+    $('#go', m).onclick = tryRun(async () => { await api('/api/stock/receive', { body: { ingredient_id: +$('#i', m).value, supplier_id: +$('#s', m).value, qty: $('#q', m).value, unit_cost: $('#c', m).value, expiry_date: $('#e', m).value || null, invoice_ref: $('#r', m).value } }); m.remove(); toast('Đã nhập kho'); show('kho'); });
+  };
+  $('#waste', el).onclick = () => {
+    const m = modal(`<h2>Hủy hàng</h2><label>Nguyên liệu</label><select id="i">${ingOpt}</select><label>Số lượng</label><input id="q" type="number" step="0.1"><label>Lý do</label><select id="r"><option>Hết hạn</option><option>Hư hỏng / đổ vỡ</option><option>Pha lỗi</option><option>Khác</option></select><button class="bad" id="go" style="margin-top:14px">Xác nhận hủy</button>`);
+    $('#go', m).onclick = tryRun(async () => { const r = await api('/api/stock/waste', { body: { ingredient_id: +$('#i', m).value, qty: $('#q', m).value, reason: $('#r', m).value } }); m.remove(); toast('Đã hủy, giá trị ' + money(r.cost)); show('kho'); });
+  };
+  $('#take', el).onclick = () => {
+    const m = modal(`<h2>Kiểm kê kho</h2><p class="small muted">Nhập số đếm thực tế. Bỏ trống dòng không kiểm.</p><table><tr><th>Nguyên liệu</th><th class="n">Hệ thống</th><th>Thực tế</th></tr>
+      ${ings.map(i => `<tr><td>${esc(i.name)}</td><td class="n">${i.stock} ${i.unit}</td><td><input data-k="${i.id}" type="number" step="0.1" style="width:110px"></td></tr>`).join('')}</table><button class="ok" id="go" style="margin-top:14px">Lưu kiểm kê</button>`);
+    $('#go', m).onclick = tryRun(async () => {
+      const lines = $$('[data-k]', m).filter(x => x.value !== '').map(x => ({ ingredient_id: +x.dataset.k, actual: +x.value }));
+      const r = await api('/api/stock/stocktake', { body: { lines } }); m.remove();
+      modal(`<h2>Kết quả kiểm kê</h2><table><tr><th>Nguyên liệu</th><th class="n">Chênh lệch</th><th class="n">%</th><th class="n">Giá trị</th></tr>${r.map(x => `<tr><td>${esc(x.name)}</td><td class="n">${x.diff} ${x.unit}</td><td class="n">${x.diff_pct ?? '-'}%</td><td class="n">${money(x.value)}</td></tr>`).join('')}</table>`);
+      show('kho');
+    });
+  };
+  $$('[data-b]', el).forEach(b => b.onclick = tryRun(async () => {
+    const bs = await api(`/api/ingredients/${b.dataset.b}/batches`);
+    modal(`<h2>Các lô nhập (FEFO)</h2><table><tr><th>Ngày nhập</th><th>NCC</th><th class="n">Còn / Nhập</th><th class="n">Đơn giá</th><th>Hạn</th></tr>${bs.map(x => `<tr><td class="small">${x.received_at.slice(0, 16)}</td><td>${esc(x.supplier || '-')}</td><td class="n">${x.qty_left} / ${x.qty_in}</td><td class="n">${money(x.unit_cost)}</td><td>${x.expiry_date || '-'}</td></tr>`).join('')}</table>`);
+  }));
+};
+
+V.ban = async el => {
+  const tables = await api('/api/tables');
+  el.innerHTML = `<div class="card anim-in">
+    <div class="row" style="margin-bottom:14px"><h2>Sơ đồ Bàn &amp; Mã QR (${tables.length} bàn)</h2><button class="fit accent" id="addT">+ Thêm bàn</button></div>
+    <div class="table-grid">
+      ${tables.map(t => `<div class="t-card ${t.occupied ? 'busy' : ''}">
+        <b style="font-size:1.1rem">${esc(t.name)}</b>
+        <div class="small muted">${esc(t.area)} · ${t.seats} chỗ</div>
+        <div style="margin:8px 0">${t.occupied ? `<span class="tag warn">Đang phục vụ (${t.current_order.code})</span>` : '<span class="tag ok">Bàn trống</span>'}</div>
+        <div class="row" style="gap:6px">
+          <button class="sm ghost" data-qr="${esc(t.table_no)}" data-nm="${esc(t.name)}">QR</button>
+          <button class="sm ghost" data-et="${t.id}">Sửa</button>
+          <button class="sm bad fit" data-del="${t.id}">✕</button>
+        </div>
+      </div>`).join('')}
+    </div>
+  </div>`;
+
+  const tModal = (t = {}) => {
+    const m = modal(`<h2>${t.id ? 'Sửa bàn' : 'Thêm bàn mới'}</h2>
+      <div class="row"><div><label>Mã bàn</label><input id="tno" value="${esc(t.table_no || '')}"></div><div><label>Tên hiển thị</label><input id="tnm" value="${esc(t.name || '')}"></div></div>
+      <div class="row"><div><label>Khu vực</label><input id="tar" value="${esc(t.area || 'Tầng trệt')}"></div><div><label>Số chỗ</label><input id="tst" type="number" value="${t.seats || 4}"></div></div>
+      <button class="ok" id="go" style="margin-top:14px">Lưu bàn</button>`);
+    $('#go', m).onclick = tryRun(async () => {
+      await api(t.id ? '/api/tables/' + t.id : '/api/tables', { method: t.id ? 'PUT' : 'POST', body: { table_no: $('#tno', m).value, name: $('#tnm', m).value, area: $('#tar', m).value, seats: $('#tst', m).value } });
+      m.remove(); toast('Đã lưu bàn'); show('ban');
+    });
+  };
+  $('#addT', el).onclick = () => tModal();
+  $$('[data-et]', el).forEach(b => b.onclick = () => tModal(tables.find(x => x.id === +b.dataset.et)));
+  $$('[data-del]', el).forEach(b => b.onclick = tryRun(async () => {
+    if (!confirm('Xóa bàn này?')) return;
+    await api('/api/tables/' + b.dataset.del, { method: 'DELETE' });
+    toast('Đã xóa bàn'); show('ban');
+  }));
+  $$('[data-qr]', el).forEach(b => b.onclick = () => {
+    const url = `${location.origin}/order.html?ban=${encodeURIComponent(b.dataset.qr)}`;
+    const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(url)}`;
+    modal(`<div id="print-area" style="text-align:center">
+      <h2>☕ ${esc(me.shop_name)}</h2><h3>${esc(b.dataset.nm)} – Quét mã gọi món</h3>
+      <img src="${qrImg}" alt="QR" style="width:230px;height:230px;border:1px solid var(--line);border-radius:12px;margin:10px 0">
+      <p class="small muted">${esc(url)}</p>
+    </div><div class="row"><a class="btn ghost" href="${url}" target="_blank">Mở thử</a><button class="ok" onclick="window.print()">🖨️ In QR</button></div>`);
+  });
+};
+
+V.khuyenmai = async el => {
+  const [promos, fb] = await Promise.all([api('/api/promotions'), api('/api/feedbacks')]);
+  el.innerHTML = `<div class="grid g2 anim-in">
+    <div class="card">
+      <div class="row" style="margin-bottom:12px"><h2>🏷️ Mã khuyến mãi (${promos.length})</h2><button class="fit accent" id="addP">+ Tạo mã</button></div>
+      <table><tr><th>Mã</th><th>Mô tả</th><th class="n">Giảm</th><th>Trạng thái</th><th class="right">Thao tác</th></tr>
+      ${promos.map(p => `<tr>
+        <td><code><b>${esc(p.code)}</b></code></td>
+        <td class="small">${esc(p.name)}<div class="muted">Đơn từ ${money(p.min_order)}</div></td>
+        <td class="n"><b>${p.type === 'PERCENT' ? p.value + '%' : money(p.value)}</b></td>
+        <td><span class="tag ${p.active ? 'ok' : 'bad'}">${p.active ? 'Đang chạy' : 'Tạm dừng'}</span></td>
+        <td class="right"><button class="sm ghost" data-ep="${p.id}">Sửa</button> <button class="sm bad" data-dp="${p.id}">Xóa</button></td>
+      </tr>`).join('')}</table>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:12px"><h2>⭐ Đánh giá khách hàng</h2><span class="tag warn fit">TB ${fb.avg_rating}/5 ★ (${fb.total} lượt)</span></div>
+      <table><tr><th>Bàn / Đơn</th><th>Sao</th><th>Nhận xét</th><th class="right">Xóa</th></tr>
+      ${fb.rows.map(f => `<tr>
+        <td class="small">${f.table_no ? 'Bàn ' + esc(f.table_no) : '-'} ${f.order_code ? `(${f.order_code})` : ''}</td>
+        <td style="color:#f59e0b">${'★'.repeat(f.rating)}</td>
+        <td class="small">${esc(f.comment || '')}</td>
+        <td class="right"><button class="sm bad" data-df="${f.id}">✕</button></td>
+      </tr>`).join('') || '<tr><td colspan="4" class="muted">Chưa có đánh giá thực tế</td></tr>'}</table>
+    </div>
+  </div>`;
+
+  const pModal = (p = {}) => {
+    const m = modal(`<h2>${p.id ? 'Sửa mã khuyến mãi' : 'Tạo mã khuyến mãi'}</h2>
+      <div class="row"><div><label>Mã Code</label><input id="pc" value="${esc(p.code || '')}" style="text-transform:uppercase"></div><div><label>Loại</label><select id="pt"><option value="PERCENT" ${p.type === 'PERCENT' ? 'selected' : ''}>Phần trăm (%)</option><option value="FIXED" ${p.type === 'FIXED' ? 'selected' : ''}>Tiền mặt (đ)</option></select></div></div>
+      <label>Tên chương trình</label><input id="pn" value="${esc(p.name || '')}">
+      <div class="row"><div><label>Giá trị giảm</label><input id="pv" type="number" value="${p.value ?? 10}"></div><div><label>Đơn tối thiểu</label><input id="pm" type="number" value="${p.min_order ?? 50000}"></div><div><label>Giảm tối đa</label><input id="px" type="number" value="${p.max_discount ?? 30000}"></div></div>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="pa" style="width:auto" ${p.active !== 0 ? 'checked' : ''}> Kích hoạt mã</label>
+      <button class="ok" id="go" style="margin-top:14px">Lưu mã</button>`);
+    $('#go', m).onclick = tryRun(async () => {
+      await api(p.id ? '/api/promotions/' + p.id : '/api/promotions', { method: p.id ? 'PUT' : 'POST', body: { code: $('#pc', m).value, name: $('#pn', m).value, type: $('#pt', m).value, value: $('#pv', m).value, min_order: $('#pm', m).value, max_discount: $('#px', m).value, active: $('#pa', m).checked ? 1 : 0 } });
+      m.remove(); toast('Đã lưu mã khuyến mãi'); show('khuyenmai');
+    });
+  };
+  $('#addP', el).onclick = () => pModal();
+  $$('[data-ep]', el).forEach(b => b.onclick = () => pModal(promos.find(x => x.id === +b.dataset.ep)));
+  $$('[data-dp]', el).forEach(b => b.onclick = tryRun(async () => {
+    if (!confirm('Xóa mã khuyến mãi này?')) return;
+    await api('/api/promotions/' + b.dataset.dp, { method: 'DELETE' });
+    toast('Đã xóa mã'); show('khuyenmai');
+  }));
+  $$('[data-df]', el).forEach(b => b.onclick = tryRun(async () => {
+    if (!confirm('Xóa đánh giá này?')) return;
+    await api('/api/feedbacks/' + b.dataset.df, { method: 'DELETE' });
+    toast('Đã xóa đánh giá'); show('khuyenmai');
+  }));
+};
+
+V.donhang = async el => {
+  const date = V.date || new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  const [orders, shifts] = await Promise.all([api('/api/orders?date=' + date), api('/api/shifts')]);
+  el.innerHTML = `<div class="anim-in">
+    <div class="card"><div class="row" style="margin-bottom:10px"><h2>Đơn hàng ngày ${date}</h2><input type="date" id="dt" class="fit" value="${date}" style="width:auto"></div>
+    <table><tr><th>Mã</th><th>Giờ</th><th>Nguồn</th><th>Món</th><th class="n">Tổng thu</th><th>Trạng thái</th><th class="right">Thao tác</th></tr>
+    ${orders.map(o => `<tr><td><b>${o.code}</b></td><td class="small">${o.created_at.slice(11, 16)}</td><td>${o.table_no ? 'Bàn ' + esc(o.table_no) : esc(o.source)}</td>
+    <td class="small">${o.items.map(i => `${i.qty}× ${esc(i.name)} ${i.size}`).join(', ')}</td>
+    <td class="n"><b>${money(o.total - o.discount)}</b></td><td><span class="tag ${ST[o.status][1]}">${ST[o.status][0]}</span></td>
+    <td class="right">${o.status !== 'DA_THANH_TOAN' ? `<button class="sm bad" data-do="${o.id}">Xóa</button>` : '-'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Chưa có đơn trong ngày</td></tr>'}</table></div>
+    <div class="card"><h3>Lịch sử Ca làm việc</h3><table><tr><th>Nhân viên</th><th>Mở ca</th><th>Chốt ca</th><th class="n">Tiền thực</th><th class="n">Hệ thống</th><th class="n">Chênh</th></tr>
+    ${shifts.map(s => `<tr><td><b>${esc(s.full_name)}</b></td><td class="small">${s.opened_at.slice(5, 16)}</td><td class="small">${s.closed_at ? s.closed_at.slice(5, 16) : '<span class="tag ok">Đang mở</span>'}</td>
+    <td class="n">${s.counted_cash != null ? money(s.counted_cash) : '-'}</td><td class="n">${s.expected_cash != null ? money(s.expected_cash) : '-'}</td>
+    <td class="n">${s.counted_cash != null ? money(s.counted_cash - s.expected_cash) : '-'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Chưa có ca làm việc</td></tr>'}</table></div>
+  </div>`;
+  $('#dt', el).onchange = e => { V.date = e.target.value; show('donhang'); };
+  $$('[data-do]', el).forEach(b => b.onclick = tryRun(async () => {
+    if (!confirm('Xóa đơn hàng chưa thanh toán này?')) return;
+    await api('/api/orders/' + b.dataset.do, { method: 'DELETE' });
+    toast('Đã xóa đơn'); show('donhang');
+  }));
+};
+
+V.doisoat = async el => {
+  const rows = await api('/api/bank-tx');
+  const LB = { DU_TIEN: ['Đủ tiền', 'ok'], THIEU_TIEN: ['Còn thiếu', 'warn'], DA_XU_LY: ['Trùng giao dịch', ''], KHONG_KHOP_DON: ['Không khớp đơn', 'bad'], DON_DA_DONG: ['Đơn đã đóng', ''] };
+  el.innerHTML = `<div class="card anim-in"><h2>Đối soát Chuyển khoản Ngân hàng (SePay)</h2>
+  <table><tr><th>Thời gian</th><th>Đơn hàng</th><th class="n">Số tiền</th><th>Nội dung CK</th><th>Kết quả</th></tr>
+  ${rows.map(r => { const l = LB[r.result] || [r.result, '']; return `<tr><td class="small">${r.created_at.slice(5, 16)}</td><td><b>${r.code || '-'}</b></td><td class="n">${money(r.amount)}</td><td class="small">${esc(r.content || '')}</td><td><span class="tag ${l[1]}">${l[0]}</span></td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">Chưa có giao dịch</td></tr>'}</table></div>`;
+};
+
+V.khach = async el => {
+  const rows = await api('/api/customers');
+  el.innerHTML = `<div class="card anim-in"><div class="row" style="margin-bottom:12px"><h2>Khách hàng thân thiết (${rows.length})</h2><button class="fit accent" id="addC">+ Thêm khách hàng</button></div>
+  <table><tr><th>Số điện thoại</th><th>Tên khách</th><th class="n">Điểm tích lũy</th><th>Ngày đăng ký</th><th class="right">Thao tác</th></tr>
+  ${rows.map(c => `<tr><td><b>${esc(c.phone)}</b></td><td>${esc(c.name || '-')}</td><td class="n"><span class="tag ok">⭐ ${c.points} điểm</span></td><td class="small">${c.created_at.slice(0, 16)}</td>
+  <td class="right"><button class="sm ghost" data-ec="${c.id}">Sửa</button> <button class="sm bad" data-dc="${c.id}">Xóa</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Chưa có khách hàng tích điểm</td></tr>'}</table></div>`;
+  const cModal = (c = {}) => {
+    const m = modal(`<h2>${c.id ? 'Sửa khách hàng' : 'Thêm khách hàng'}</h2><label>Số điện thoại (10 số)</label><input id="cp" value="${esc(c.phone || '')}" maxlength="10"><label>Họ tên</label><input id="cn" value="${esc(c.name || '')}"><label>Điểm tích lũy</label><input id="cpt" type="number" value="${c.points ?? 0}"><button class="ok" id="go" style="margin-top:14px">Lưu</button>`);
+    $('#go', m).onclick = tryRun(async () => {
+      await api(c.id ? '/api/customers/' + c.id : '/api/customers', { method: c.id ? 'PUT' : 'POST', body: { phone: $('#cp', m).value, name: $('#cn', m).value, points: $('#cpt', m).value } });
+      m.remove(); toast('Đã lưu khách hàng'); show('khach');
+    });
+  };
+  $('#addC', el).onclick = () => cModal();
+  $$('[data-ec]', el).forEach(b => b.onclick = () => cModal(rows.find(x => x.id === +b.dataset.ec)));
+  $$('[data-dc]', el).forEach(b => b.onclick = tryRun(async () => {
+    if (!confirm('Xóa khách hàng này?')) return;
+    await api('/api/customers/' + b.dataset.dc, { method: 'DELETE' });
+    toast('Đã xóa khách hàng'); show('khach');
+  }));
+};
+
+V.nhanvien = async el => {
+  const users = await api('/api/users');
+  el.innerHTML = `<div class="card anim-in"><div class="row" style="margin-bottom:12px"><h2>Nhân viên &amp; Tài khoản (${users.length})</h2><button class="fit accent" id="add">+ Thêm tài khoản</button></div>
+  <table><tr><th>ID đăng nhập</th><th>Họ tên</th><th>SĐT</th><th>Vai trò</th><th>Trạng thái</th><th class="right">Thao tác</th></tr>
+  ${users.map(u => `<tr><td><code>${esc(u.username)}</code></td><td><b>${esc(u.full_name)}</b></td><td>${esc(u.phone || '-')}</td><td><span class="tag">${ROLE[u.role] || u.role}</span></td>
+  <td><span class="tag ${u.active ? 'ok' : 'bad'}">${u.active ? 'Hoạt động' : 'Đã khóa'}</span></td>
+  <td class="right"><button class="sm ghost" data-eu="${u.id}">Sửa</button> ${u.id === me.id ? '' : `<button class="sm ${u.active ? 'bad' : 'ok'}" data-tg="${u.id}" data-a="${u.active}">${u.active ? 'Khóa' : 'Mở'}</button> <button class="sm bad" data-du="${u.id}">Xóa</button>`}</td></tr>`).join('')}</table></div>`;
+  const uModal = (u = {}) => {
+    const m = modal(`<h2>${u.id ? 'Sửa tài khoản' : 'Thêm tài khoản'}</h2>
+      ${u.id ? '' : '<label>ID đăng nhập</label><input id="uu">'}
+      <label>Họ tên</label><input id="uf" value="${esc(u.full_name || '')}">
+      <label>Số điện thoại</label><input id="uph" value="${esc(u.phone || '')}">
+      <label>Mật khẩu ${u.id ? '(bỏ trống nếu không đổi)' : ''}</label><input id="up" type="password">
+      <label>Vai trò</label><select id="ur">${Object.entries(ROLE).map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+      <button class="ok" id="go" style="margin-top:14px">Lưu tài khoản</button>`);
+    $('#go', m).onclick = tryRun(async () => {
+      const body = { full_name: $('#uf', m).value, phone: $('#uph', m).value, password: $('#up', m).value || undefined, role: $('#ur', m).value };
+      if (!u.id) body.username = $('#uu', m).value;
+      await api(u.id ? '/api/users/' + u.id : '/api/users', { method: u.id ? 'PUT' : 'POST', body });
+      m.remove(); toast('Đã lưu tài khoản'); show('nhanvien');
+    });
+  };
+  $('#add', el).onclick = () => uModal();
+  $$('[data-eu]', el).forEach(b => b.onclick = () => uModal(users.find(x => x.id === +b.dataset.eu)));
+  $$('[data-tg]', el).forEach(b => b.onclick = tryRun(async () => { await api('/api/users/' + b.dataset.tg, { method: 'PUT', body: { active: !+b.dataset.a } }); show('nhanvien'); }));
+  $$('[data-du]', el).forEach(b => b.onclick = tryRun(async () => {
+    if (!confirm('Xóa tài khoản này?')) return;
+    await api('/api/users/' + b.dataset.du, { method: 'DELETE' });
+    toast('Đã xóa tài khoản'); show('nhanvien');
+  }));
+};
+
+V.tro_ly = async el => {
+  el.innerHTML = `<div class="card anim-in">
+    <h2>🤖 Trợ lý AI Quản trị (${ROLE[me.role]})</h2>
+    <p class="small muted">Dữ liệu được truy vấn trực tiếp từ hệ thống theo quyền hạn của bạn (${me.ai ? 'Gemini API' : 'Chế độ Offline'}).</p>
+    <div id="bot"></div>
+  </div>`;
+  chatBox($('#bot', el), {
+    hello: `Xin chào ${me.full_name}! Mình có thể hỗ trợ tra cứu tồn kho, doanh thu, món bán chạy hoặc công thức pha chế.`,
+    suggestions: ['Nguyên liệu nào sắp hết?', 'Doanh thu hôm nay?', 'Món nào bán chạy nhất?', 'Gợi ý nhập hàng 5 ngày'],
+  });
+};
+
+V.caidat = async el => {
+  const [st, logs] = await Promise.all([api('/api/settings'), api('/api/audit')]);
+  el.innerHTML = `<div class="grid g2 anim-in">
+    <div class="card"><h2>Cài đặt quán</h2>
+      <label>Tên quán</label><input id="sn" value="${esc(st.shop_name)}">
+      <label>Cảnh báo biên lãi dưới (0.62 = 62%)</label><input id="mg" type="number" step="0.01" value="${st.margin_alert}">
+      <label>Số đồng cho 1 điểm tích lũy</label><input id="pt" type="number" step="1000" value="${st.points_per_vnd}">
+      <label>Cảnh báo hết hạn trước (ngày)</label><input id="ex" type="number" value="${st.expiry_warn_days}">
+      <button class="ok" id="save" style="margin-top:14px">Lưu cài đặt</button>
+    </div>
+    <div class="card"><h2>Nhật ký hệ thống (Audit Log)</h2>
+      <table><tr><th>Thời gian</th><th>Tài khoản</th><th>Hành động</th></tr>
+      ${logs.slice(0, 25).map(l => `<tr><td class="small">${l.created_at.slice(5, 16)}</td><td><code>${esc(l.username || '-')}</code></td><td class="small"><b>${esc(l.action)}</b> ${esc((l.detail || '').slice(0, 40))}</td></tr>`).join('')}</table>
+    </div>
+  </div>`;
+  $('#save', el).onclick = tryRun(async () => {
+    await api('/api/settings', { body: { shop_name: $('#sn', el).value, margin_alert: $('#mg', el).value, points_per_vnd: $('#pt', el).value, expiry_warn_days: $('#ex', el).value } });
+    toast('Đã lưu cài đặt');
+  });
+};
+
+function show(tab) {
+  const allowed = TABS.filter(t => t[2].includes(me.role));
+  if (!allowed.find(t => t[0] === tab)) tab = allowed[0][0];
+  location.hash = tab;
+  $('#tabs').innerHTML = allowed.map(t => `<button class="side-btn ${t[0] === tab ? 'on' : ''}" data-t="${t[0]}">${t[1]}</button>`).join('');
+  $$('#tabs button').forEach(b => b.onclick = () => show(b.dataset.t));
+  V[tab]($('#view')).catch(e => toast(e.message, true));
+}
+
+initTop(['admin', 'kho']).then(x => { if (x) { me = x; show(location.hash.slice(1) || 'tongquan'); } });
+</script>
+</body>
+</html>

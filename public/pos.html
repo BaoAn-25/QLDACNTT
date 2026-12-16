@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Bán hàng (POS) – Rovix Café</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="top" id="top"></div>
+<div class="pos">
+  <div class="menu">
+    <div class="row" style="margin-bottom:12px">
+      <div id="shift" class="small"></div>
+      <button class="ghost fit sm" id="btnShift">🕒 Ca làm</button>
+      <button class="ghost fit sm" id="btnPending">⏳ Chờ thanh toán <span id="nPending" class="tag warn">0</span></button>
+    </div>
+    <div class="row" style="margin-bottom:12px">
+      <input id="search" placeholder="🔍 Tìm tên món nhanh..." style="max-width:300px">
+      <div class="cats" id="cats" style="margin:0;flex:1"></div>
+    </div>
+    <div class="items-grid" id="items"></div>
+  </div>
+
+  <div class="cart">
+    <div class="row" style="margin-bottom:8px">
+      <h2 style="margin:0">🧾 Đơn mới</h2>
+      <button class="ghost sm fit" id="pickTable">🪑 Chọn bàn</button>
+    </div>
+    <div class="row" style="margin-bottom:8px">
+      <input id="table" placeholder="Số bàn (bỏ trống = mang đi)" maxlength="4">
+      <input id="promo" placeholder="Mã giảm giá" style="text-transform:uppercase;max-width:130px">
+      <button class="ghost sm fit" id="applyPromo">Áp dụng</button>
+    </div>
+    <div id="promoInfo" class="small" style="margin-bottom:4px"></div>
+    <div class="lines" id="lines"></div>
+    <details style="margin:6px 0">
+      <summary class="small" style="cursor:pointer;font-weight:600;color:var(--brand)">👤 Tích điểm khách hàng</summary>
+      <div style="margin-top:6px">
+        <input id="phone" placeholder="SĐT khách (10 số)" maxlength="10">
+        <label style="display:flex;gap:6px;align-items:center;margin-top:6px">
+          <input type="checkbox" id="consent" style="width:auto"> Khách đồng ý lưu SĐT tích điểm
+        </label>
+      </div>
+    </details>
+    <div id="discountRow" class="row small hide" style="color:var(--ok);font-weight:600">
+      <span>Giảm giá</span><span class="fit" id="discVal">-0đ</span>
+    </div>
+    <div class="total"><span>Tổng thu</span><span id="sum">0đ</span></div>
+    <div class="row">
+      <button class="ok" id="payCash">💵 Tiền mặt</button>
+      <button class="accent" id="payQr">📱 Chuyển khoản QR</button>
+    </div>
+    <button class="ghost sm" id="clear" style="margin-top:8px">Xóa giỏ hàng</button>
+  </div>
+</div>
+
+<script src="js/common.js"></script>
+<script>
+let MENU = [], cart = [], cat = 'Tất cả', me = null, openQr = null, activePromo = null;
+
+const render = () => {
+  const cats = ['Tất cả', ...new Set(MENU.map(m => m.category))];
+  $('#cats').innerHTML = cats.map(c => `<button class="${c === cat ? 'on' : ''}">${esc(c)}</button>`).join('');
+  $$('#cats button').forEach((b, i) => b.onclick = () => { cat = cats[i]; render(); });
+
+  const q = $('#search').value.trim().toLowerCase();
+  const list = MENU.filter(m => (cat === 'Tất cả' || m.category === cat) && (!q || m.name.toLowerCase().includes(q)));
+  $('#items').innerHTML = list.map(m => `
+    <div class="p-card">
+      <div class="p-img">
+        <img src="${esc(m.image_url || FALLBACK_IMG)}" alt="${esc(m.name)}" onerror="this.src='${FALLBACK_IMG}'">
+        <span class="p-cat">${esc(m.category)}</span>
+      </div>
+      <div class="p-body">
+        <div class="p-name">${esc(m.name)}</div>
+        <div class="p-desc">${esc(m.description)}</div>
+        <div class="p-sizes">
+          ${m.sizes.map(s => `<button data-id="${m.id}" data-size="${s.size}">${s.size} · ${money(s.price)}</button>`).join('')}
+        </div>
+      </div>
+    </div>`).join('') || '<p class="muted">Không tìm thấy món phù hợp.</p>';
+  $$('#items button').forEach(b => b.onclick = () => addLine(+b.dataset.id, b.dataset.size));
+
+  $('#lines').innerHTML = cart.length ? cart.map((l, i) => `
+    <div class="cline">
+      <div class="nm">
+        <b>${esc(l.name)}</b> <span class="tag">${l.size}</span>
+        <div class="small muted">${money(l.price)} ${l.note ? `· <i>${esc(l.note)}</i>` : ''}</div>
+      </div>
+      <div class="qty">
+        <button class="ghost sm" data-note="${i}" title="Ghi chú">📝</button>
+        <button class="ghost sm" data-i="${i}" data-d="-1">−</button>
+        <b>${l.qty}</b>
+        <button class="ghost sm" data-i="${i}" data-d="1">+</button>
+      </div>
+    </div>`).join('') : '<p class="muted small" style="text-align:center;margin-top:30px">Chọn món bên trái để thêm vào đơn.</p>';
+
+  $$('#lines [data-i]').forEach(b => b.onclick = () => {
+    const l = cart[b.dataset.i];
+    l.qty += +b.dataset.d;
+    if (l.qty <= 0) cart.splice(b.dataset.i, 1);
+    render();
+  });
+  $$('#lines [data-note]').forEach(b => b.onclick = () => {
+    const l = cart[b.dataset.note];
+    const n = prompt(`Ghi chú cho ${l.name} (${l.size}):`, l.note || '');
+    if (n !== null) { l.note = n.trim(); render(); }
+  });
+
+  const subtotal = cart.reduce((s, l) => s + l.qty * l.price, 0);
+  let disc = 0;
+  if (activePromo && subtotal >= activePromo.min_order) {
+    disc = activePromo.type === 'PERCENT' ? Math.round(subtotal * activePromo.value / 100) : activePromo.value;
+    if (activePromo.max_discount > 0) disc = Math.min(disc, activePromo.max_discount);
+    disc = Math.min(disc, subtotal);
+  }
+  $('#discountRow').classList.toggle('hide', !disc);
+  $('#discVal').textContent = '-' + money(disc);
+  $('#sum').textContent = money(subtotal - disc);
+  $('#payCash').disabled = $('#payQr').disabled = !cart.length;
+};
+
+$('#search').oninput = render;
+
+function addLine(id, size) {
+  const m = MENU.find(x => x.id === id);
+  const s = m.sizes.find(x => x.size === size);
+  const ex = cart.find(l => l.item_id === id && l.size === size && !l.note);
+  if (ex) ex.qty++;
+  else cart.push({ item_id: id, name: m.name, size, price: s.price, qty: 1, note: '' });
+  render();
+}
+
+$('#applyPromo').onclick = tryRun(async () => {
+  const code = $('#promo').value.trim().toUpperCase();
+  if (!code) { activePromo = null; $('#promoInfo').innerHTML = ''; render(); return; }
+  const subtotal = cart.reduce((s, l) => s + l.qty * l.price, 0);
+  const p = await api('/api/public/promo/check', { body: { code, subtotal }, public: true });
+  activePromo = p;
+  $('#promoInfo').innerHTML = `<span class="tag ok">✔ ${esc(p.name)} (-${money(p.discount)})</span>`;
+  render();
+});
+
+$('#pickTable').onclick = tryRun(async () => {
+  const tables = await api('/api/tables');
+  const m = modal(`<h2>Chọn bàn phục vụ</h2>
+    <div class="table-grid" style="margin:12px 0">
+      <div class="t-card ${!$('#table').value ? 'selected' : ''}" data-no=""><b>🛍️ Mang về</b><div class="small muted">Take-away</div></div>
+      ${tables.map(t => `<div class="t-card ${t.occupied ? 'busy' : ''} ${$('#table').value === t.table_no ? 'selected' : ''}" data-no="${esc(t.table_no)}">
+        <b>${esc(t.name)}</b><div class="small muted">${esc(t.area)} · ${t.seats} chỗ</div>
+        <div style="margin-top:6px"><span class="tag ${t.occupied ? 'warn' : 'ok'}">${t.occupied ? 'Có khách' : 'Trống'}</span></div>
+      </div>`).join('')}
+    </div>`);
+  $$('[data-no]', m).forEach(c => c.onclick = () => { $('#table').value = c.dataset.no; m.remove(); });
+});
+
+async function createOrder() {
+  const phone = $('#phone').value.trim();
+  return api('/api/orders', {
+    body: {
+      items: cart.map(l => ({ item_id: l.item_id, size: l.size, qty: l.qty, note: l.note || undefined })),
+      table_no: $('#table').value.trim() || null,
+      promo_code: activePromo ? activePromo.code : null,
+      customer: phone ? { phone, consent: $('#consent').checked } : null,
+    }
+  });
+}
+
+function resetCart() {
+  cart = []; activePromo = null;
+  $('#table').value = ''; $('#phone').value = ''; $('#promo').value = ''; $('#promoInfo').innerHTML = '';
+  $('#consent').checked = false;
+  render();
+}
+
+function printBill(o) {
+  const m = modal(`<div id="print-area">
+    <div style="text-align:center;border-bottom:1px dashed #ccc;padding-bottom:10px;margin-bottom:10px">
+      <h2 style="margin:0">☕ ${esc(me.shop_name)}</h2>
+      <div class="small muted">Hóa đơn: <b>${o.code}</b> · ${o.table_no ? 'Bàn ' + esc(o.table_no) : 'Mang về'}</div>
+      <div class="small muted">${o.created_at}</div>
+    </div>
+    <table>
+      <tr><th>Món</th><th class="n">SL</th><th class="n">Thành tiền</th></tr>
+      ${o.items.map(i => `<tr><td>${esc(i.name)} (${i.size})</td><td class="n">${i.qty}</td><td class="n">${money(i.unit_price * i.qty)}</td></tr>`).join('')}
+    </table>
+    <div style="border-top:1px dashed #ccc;margin-top:10px;padding-top:10px">
+      ${o.discount ? `<div class="row small"><span>Giảm giá</span><span class="fit">-${money(o.discount)}</span></div>` : ''}
+      <div class="row" style="font-size:1.15rem;font-weight:800"><span>Tổng cộng</span><span class="fit">${money(o.total - o.discount)}</span></div>
+    </div>
+    <p style="text-align:center" class="small muted">Cảm ơn quý khách &amp; Hẹn gặp lại!</p>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <button class="ghost" id="closeB">Đóng</button>
+    <button class="ok" id="doPrint">🖨️ In hóa đơn</button>
+  </div>`);
+  $('#closeB', m).onclick = () => m.remove();
+  $('#doPrint', m).onclick = () => window.print();
+}
+
+$('#payCash').onclick = tryRun(async () => {
+  const total = parseInt($('#sum').textContent.replace(/\D/g, ''), 10) || 0;
+  const m = modal(`<h2>Thanh toán tiền mặt</h2>
+    <p>Cần thu: <b style="font-size:1.2rem;color:var(--brand)">${money(total)}</b></p>
+    <label>Khách đưa</label><input id="given" type="number" min="0" step="1000" value="${total}">
+    <p>Tiền thối lại: <b id="change" style="color:var(--ok);font-size:1.15rem">0đ</b></p>
+    <div class="row"><button class="ghost" id="no">Quay lại</button><button class="ok" id="yes">Xác nhận đã thu</button></div>`);
+  const upd = () => { $('#change', m).textContent = money(Math.max(0, $('#given', m).value - total)); };
+  $('#given', m).oninput = upd; upd();
+  $('#no', m).onclick = () => m.remove();
+  $('#yes', m).onclick = tryRun(async () => {
+    if (+$('#given', m).value < total) throw new Error('Khách đưa chưa đủ tiền');
+    const o = await createOrder();
+    const paid = await api(`/api/orders/${o.id}/pay-cash`, { body: {} });
+    m.remove(); resetCart(); toast('Đã thanh toán đơn ' + o.code); loadShift(); printBill(paid);
+  });
+});
+
+$('#payQr').onclick = tryRun(async () => { const o = await createOrder(); resetCart(); showQr(o.id); });
+
+async function showQr(id) {
+  const { order, qr } = await api(`/api/orders/${id}/qr`);
+  const m = modal(`<h2>Chuyển khoản QR – ${order.code}</h2>
+    <div style="text-align:center;margin:10px 0">
+      <img src="${qr.url}" alt="Mã VietQR" style="width:240px;max-width:100%;border:1px solid var(--line);border-radius:12px" onerror="this.replaceWith(Object.assign(document.createElement('p'),{textContent:'(Không tải được ảnh QR – máy đang offline)'}))">
+    </div>
+    <table>
+      <tr><td>Ngân hàng</td><td>${esc(qr.bank)} – ${esc(qr.account)}</td></tr>
+      <tr><td>Chủ TK</td><td>${esc(qr.account_name)}</td></tr>
+      <tr><td>Cần thanh toán</td><td><b id="due" style="color:var(--brand)">${money(qr.amount)}</b></td></tr>
+      <tr><td>Nội dung CK</td><td><b>${esc(qr.content)}</b></td></tr>
+    </table>
+    <p id="qst" class="tag warn" style="margin:10px 0">⏳ Đang chờ ngân hàng báo có…</p>
+    <div class="card small" style="background:var(--bg)">
+      <b>Giả lập ngân hàng (demo)</b>
+      <div class="row" style="margin-top:8px">
+        <button class="sm ghost" id="simHalf">CK thiếu 10.000đ</button>
+        <button class="sm ok" id="simFull">CK đủ tiền</button>
+      </div>
+    </div>
+    <div class="row"><button class="ghost" id="close">Đóng (thu sau)</button><button class="accent" id="cash">Đổi sang tiền mặt</button></div>`);
+  openQr = { id, m, code: order.code };
+  const sim = amt => tryRun(async () => {
+    const r = await api('/api/demo/bank-transfer', { body: { code: order.code, amount: amt() } });
+    toast('Kết quả đối soát: ' + r.result);
+  });
+  $('#simHalf', m).onclick = sim(() => Math.max(1000, parseInt($('#due', m).textContent.replace(/\D/g, ''), 10) - 10000));
+  $('#simFull', m).onclick = sim(() => parseInt($('#due', m).textContent.replace(/\D/g, ''), 10));
+  $('#close', m).onclick = () => { m.remove(); openQr = null; loadPending(); };
+  $('#cash', m).onclick = tryRun(async () => {
+    await api(`/api/orders/${id}/pay-cash`, { body: {} });
+    m.remove(); openQr = null; toast('Đã thu phần còn lại bằng tiền mặt'); loadShift();
+  });
+}
+
+function onEvent(type, d) {
+  if (type === 'order') {
+    loadPending();
+    if (openQr && d.id === openQr.id) {
+      if (d.status === 'DA_THANH_TOAN') {
+        $('#qst', openQr.m).className = 'tag ok';
+        $('#qst', openQr.m).textContent = '✔ Đã nhận đủ tiền – chuyển sang quầy pha chế';
+        $('#due', openQr.m).textContent = '0đ';
+        setTimeout(() => { openQr && openQr.m.remove(); openQr = null; }, 2200);
+        loadShift();
+      } else if (d.paid_qr > 0) {
+        $('#qst', openQr.m).textContent = `Đã nhận ${money(d.paid_qr)}, còn thiếu ${money(d.amount_due)}`;
+        $('#due', openQr.m).textContent = money(d.amount_due);
+      }
+    } else if (d.source === 'QR_BAN' && d.status === 'CHO_THANH_TOAN' && !d.paid_qr) {
+      toast(`🔔 Bàn ${d.table_no} vừa gọi món (${d.code})`);
+    }
+  }
+}
+
+async function loadPending() {
+  const list = await api('/api/orders?status=CHO_THANH_TOAN&limit=50');
+  $('#nPending').textContent = list.length;
+  return list;
+}
+
+$('#btnPending').onclick = tryRun(async () => {
+  const list = await loadPending();
+  const m = modal(`<h2>Đơn chờ thanh toán (${list.length})</h2>
+    <table><tr><th>Mã</th><th>Nguồn</th><th class="n">Còn thiếu</th><th></th></tr>
+    ${list.map(o => `<tr>
+      <td><b>${o.code}</b><div class="small muted">${o.items.map(i => `${i.qty}× ${i.name}`).join(', ')}</div></td>
+      <td>${o.table_no ? 'Bàn ' + esc(o.table_no) : esc(o.source)}</td>
+      <td class="n"><b>${money(o.total - o.discount - o.paid_qr - o.paid_cash)}</b></td>
+      <td class="right">
+        <button class="sm ok" data-cash="${o.id}">Tiền mặt</button>
+        <button class="sm accent" data-qr="${o.id}">QR</button>
+        <button class="sm bad" data-can="${o.id}">Hủy</button>
+      </td>
+    </tr>`).join('') || '<tr><td colspan="4" class="muted">Không có đơn chờ</td></tr>'}</table>`);
+  $$('[data-cash]', m).forEach(b => b.onclick = tryRun(async () => { await api(`/api/orders/${b.dataset.cash}/pay-cash`, { body: {} }); m.remove(); toast('Đã thu tiền mặt'); loadPending(); loadShift(); }));
+  $$('[data-qr]', m).forEach(b => b.onclick = () => { m.remove(); showQr(+b.dataset.qr); });
+  $$('[data-can]', m).forEach(b => b.onclick = tryRun(async () => {
+    const r = prompt('Lý do hủy đơn:');
+    if (r !== null) { await api(`/api/orders/${b.dataset.can}/cancel`, { body: { reason: r } }); m.remove(); toast('Đã hủy đơn'); loadPending(); }
+  }));
+});
+
+async function loadShift() {
+  const s = await api('/api/shift');
+  $('#shift').innerHTML = s
+    ? `<span class="tag ok">Ca #${s.id} đang mở</span> <span class="muted">Tiền mặt: <b>${money(s.expected_cash_now)}</b> · CK: <b>${money(s.sales_qr)}</b></span>`
+    : '<span class="tag warn">Chưa mở ca làm việc</span>';
+  return s;
+}
+
+$('#btnShift').onclick = tryRun(async () => {
+  const s = await loadShift();
+  if (!s) {
+    const m = modal(`<h2>Mở ca làm việc</h2><label>Tiền mặt đầu ca (đ)</label><input id="oc" type="number" value="500000" step="10000"><button class="ok" id="go" style="margin-top:14px">Mở ca</button>`);
+    $('#go', m).onclick = tryRun(async () => { await api('/api/shift/open', { body: { opening_cash: $('#oc', m).value } }); m.remove(); toast('Đã mở ca'); loadShift(); });
+  } else {
+    const m = modal(`<h2>Chốt ca #${s.id}</h2>
+      <table>
+        <tr><td>Tiền đầu ca</td><td class="n">${money(s.opening_cash)}</td></tr>
+        <tr><td>Thu tiền mặt trong ca</td><td class="n">${money(s.sales_cash)}</td></tr>
+        <tr><td><b>Tiền mặt cần có</b></td><td class="n"><b>${money(s.expected_cash_now)}</b></td></tr>
+        <tr><td>Chuyển khoản (${s.orders} đơn)</td><td class="n">${money(s.sales_qr)}</td></tr>
+      </table>
+      <label>Tiền mặt đếm thực tế</label><input id="cc" type="number" value="${s.expected_cash_now}">
+      <label>Ghi chú chênh lệch</label><input id="nt">
+      <button class="ok" id="go" style="margin-top:14px">Xác nhận chốt ca</button>`);
+    $('#go', m).onclick = tryRun(async () => {
+      const r = await api('/api/shift/close', { body: { counted_cash: $('#cc', m).value, note: $('#nt', m).value } });
+      m.remove(); toast(`Đã chốt ca. Chênh lệch: ${money(r.diff)}`); loadShift();
+    });
+  }
+});
+
+$('#clear').onclick = resetCart;
+
+initTop(['admin', 'thu_ngan']).then(async x => {
+  if (!x) return;
+  me = x;
+  MENU = await api('/api/menu');
+  render(); loadShift(); loadPending(); listen(onEvent);
+});
+</script>
+</body>
+</html>

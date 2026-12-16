@@ -1,0 +1,12 @@
+AXIOM COFFEE - QL10-D - NHOM 5 AXIOM
+Dia chi chay tren may: http://localhost:3000
+
+Vai tro        ID          Mat khau
+Chu quan       chuquan     chuquan123
+Quan ly ca     quanly      quanly123
+Thu ngan       thungan     thungan123
+Pha che        phache      phache123
+Kho            kho         kho123
+
+Khach goi mon tai ban (khong can dang nhap): http://localhost:3000/order.html?ban=5
+Mat khau demo - doi lai trong Quan ly > Nhan vien khi chay that.

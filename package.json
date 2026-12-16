@@ -1,0 +1,19 @@
+{
+  "name": "axiom-cafe",
+  "version": "1.0.0",
+  "description": "QL10-D – Phần mềm bán hàng và quản lý nguyên liệu cho quán cà phê tích hợp chatbot AI (Nhóm 5 – Axiom, HUTECH)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "reset-db": "node server.js --reset",
+    "build": "npm --prefix client run build",
+    "dev:client": "npm --prefix client run dev"
+  },
+  "author": "Tống Nhật Bảo An – 2380600023",
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "express": "^4.21.2",
+    "sql.js": "^1.13.0"
+  }
+}

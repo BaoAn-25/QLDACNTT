@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Đăng nhập &amp; Đăng ký – Rovix Café POS</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="login-shell">
+  <div class="login-hero anim-in">
+    <div>
+      <span class="tag" style="background:rgba(255,255,255,.16);color:#fff;border:1px solid rgba(255,255,255,.24)">☕ HỆ THỐNG QUẢN LÝ QUÁN CÀ PHÊ</span>
+      <h1 style="font-size:2.5rem;margin:18px 0 12px;line-height:1.15">Rovix Café POS &amp; AI</h1>
+      <p style="font-size:1.05rem;opacity:.88;max-width:460px">
+        Giải pháp bán hàng tại quầy, gọi món QR tại bàn, quản lý kho nguyên liệu FEFO theo công thức định lượng và trợ lý AI thông minh.
+      </p>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:460px">
+      <div style="background:rgba(255,255,255,.1);padding:14px;border-radius:14px;backdrop-filter:blur(6px)">
+        <b style="display:block;margin-bottom:4px">📦 Kho FEFO tự động</b>
+        <span class="small" style="opacity:.82">Tự động trừ lô sắp hết hạn theo công thức pha chế.</span>
+      </div>
+      <div style="background:rgba(255,255,255,.1);padding:14px;border-radius:14px;backdrop-filter:blur(6px)">
+        <b style="display:block;margin-bottom:4px">🤖 Trợ lý Chatbot AI</b>
+        <span class="small" style="opacity:.82">Gợi ý món cho khách &amp; tra cứu số liệu thực tế.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="login-panel">
+    <div class="login-card anim-in">
+      <div class="card" style="padding:28px">
+        <div class="auth-tabs" id="authTabs">
+          <div class="slider"></div>
+          <button type="button" class="on" id="tabLogin">Đăng nhập</button>
+          <button type="button" id="tabReg">Đăng ký</button>
+        </div>
+
+        <form id="fLogin" class="anim-in">
+          <h2 style="font-size:1.4rem;color:var(--brand);margin-bottom:4px">Chào mừng trở lại</h2>
+          <p class="muted small" style="margin-top:0;margin-bottom:16px">Đăng nhập dành cho Quản lý (Admin), Nhân viên &amp; Khách hàng</p>
+          <label>Tên đăng nhập</label>
+          <input id="lu" placeholder="Nhập tên đăng nhập..." autocomplete="username" required>
+          <label>Mật khẩu</label>
+          <div class="pw-wrap">
+            <input id="lp" type="password" placeholder="Nhập mật khẩu..." autocomplete="current-password" required>
+            <button type="button" class="pw-eye" data-eye="lp" title="Hiện/ẩn mật khẩu">👁</button>
+          </div>
+          <button style="width:100%;margin-top:20px;padding:12px">Đăng nhập</button>
+        </form>
+
+        <form id="fReg" class="hide anim-in">
+          <h2 style="font-size:1.4rem;color:var(--brand);margin-bottom:4px">Tạo tài khoản Khách hàng</h2>
+          <p class="muted small" style="margin-top:0;margin-bottom:16px">Đăng ký để gọi món nhanh, tích điểm thành viên &amp; theo dõi đơn hàng</p>
+          <label>Họ và tên</label>
+          <input id="rn" placeholder="VD: Nguyễn Văn A" required>
+          <label>Số điện thoại (tích điểm)</label>
+          <input id="rph" placeholder="VD: 0901234567" maxlength="10">
+          <label>Tên đăng nhập</label>
+          <input id="ru" placeholder="3–30 ký tự chữ thường, số" autocomplete="username" required>
+          <div class="row">
+            <div>
+              <label>Mật khẩu</label>
+              <div class="pw-wrap">
+                <input id="rp" type="password" placeholder="Tối thiểu 6 ký tự" autocomplete="new-password" required>
+                <button type="button" class="pw-eye" data-eye="rp">👁</button>
+              </div>
+            </div>
+            <div>
+              <label>Xác nhận mật khẩu</label>
+              <div class="pw-wrap">
+                <input id="rp2" type="password" placeholder="Nhập lại mật khẩu" autocomplete="new-password" required>
+                <button type="button" class="pw-eye" data-eye="rp2">👁</button>
+              </div>
+            </div>
+          </div>
+          <button class="accent" style="width:100%;margin-top:20px;padding:12px">Đăng ký tài khoản</button>
+        </form>
+
+        <div style="margin-top:18px;padding-top:14px;border-top:1px dashed var(--line);display:flex;justify-content:space-between;align-items:center">
+          <span class="muted small">Gọi món tại bàn không cần tài khoản:</span>
+          <a class="btn sm ghost" href="order.html">Chọn bàn gọi món →</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/common.js"></script>
+<script>
+const tabs = $('#authTabs');
+const fLogin = $('#fLogin');
+const fReg = $('#fReg');
+
+$('#tabLogin').onclick = () => {
+  tabs.classList.remove('is-reg');
+  $('#tabLogin').classList.add('on');
+  $('#tabReg').classList.remove('on');
+  fReg.classList.add('hide');
+  fLogin.classList.remove('hide');
+};
+
+$('#tabReg').onclick = () => {
+  tabs.classList.add('is-reg');
+  $('#tabReg').classList.add('on');
+  $('#tabLogin').classList.remove('on');
+  fLogin.classList.add('hide');
+  fReg.classList.remove('hide');
+};
+
+$$('.pw-eye').forEach(b => b.onclick = () => {
+  const inp = $('#' + b.dataset.eye);
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+});
+
+fLogin.onsubmit = tryRun(async e => {
+  e.preventDefault();
+  const me = await api('/api/login', { body: { username: $('#lu').value, password: $('#lp').value }, public: true });
+  location.href = homeOf(me.role);
+});
+
+fReg.onsubmit = tryRun(async e => {
+  e.preventDefault();
+  if ($('#rp').value !== $('#rp2').value) throw new Error('Mật khẩu xác nhận không khớp');
+  const me = await api('/api/register', {
+    body: { full_name: $('#rn').value, phone: $('#rph').value, username: $('#ru').value, password: $('#rp').value },
+    public: true,
+  });
+  toast('Đăng ký thành công!');
+  setTimeout(() => location.href = homeOf(me.role), 500);
+});
+</script>
+</body>
+</html>

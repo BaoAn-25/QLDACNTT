@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+client/node_modules/
+
+# Production build (chạy npm run build để tạo lại)
+client/dist/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Local SQLite database
+data/*.db
+data/*.db-journal
+
+# AI Agent skills (chỉ dùng cục bộ trên máy)
+.agent/
+
+# Logs, OS & Editor files
+*.log
+*.zip
+.DS_Store
+Thumbs.db
+.vscode/

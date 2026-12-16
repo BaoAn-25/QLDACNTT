@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gọi món tại bàn – Rovix Café</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="top">
+  <span class="logo" id="shop">☕ Rovix Café</span>
+  <span class="sp"></span>
+  <span id="authBox" class="row fit" style="gap:8px"></span>
+  <button class="link" id="btnPoints">⭐ Điểm thành viên</button>
+  <span class="user-pill" id="tbl">Chọn bàn</span>
+</div>
+
+<div class="cust-wrap">
+  <div class="cust-hero">
+    <h2 style="margin:0 0 4px">Chào mừng bạn đến với Rovix Café!</h2>
+    <p class="small" style="opacity:.88;margin:0">Xem thực đơn, gọi món trực tiếp tại bàn và theo dõi tiến độ pha chế.</p>
+  </div>
+
+  <div id="status"></div>
+
+  <div class="card" style="background:linear-gradient(135deg,#fff,#fbf6ef)">
+    <div class="row" style="margin-bottom:8px">
+      <b>🤖 Trợ lý AI Gợi ý Món</b>
+      <span class="fit small muted">Hỏi thành phần, khẩu vị hoặc đặt nhanh</span>
+    </div>
+    <div id="chat"></div>
+  </div>
+
+  <div class="row" style="margin:14px 0">
+    <input id="search" placeholder="🔍 Tìm đồ uống hoặc bánh...">
+  </div>
+  <div class="cats" id="cats"></div>
+  <div id="menu"></div>
+  <div style="height:84px"></div>
+</div>
+
+<button class="fab hide" id="fab">🛒 Giỏ hàng (<span id="fabCnt">0</span>) · <span id="fabSum"></span></button>
+
+<script src="js/common.js"></script>
+<script>
+const params = new URLSearchParams(location.search);
+let TABLE = (params.get('ban') || params.get('table') || '').replace(/[^0-9A-Za-z]/g, '').slice(0, 4);
+let MENU = [], TABLES = [], PROMOS = [], cart = [], cat = 'Tất cả', activePromo = null, me = null;
+
+const KEY = () => 'axiom_order_' + (TABLE || '0');
+const saved = () => { try { return localStorage.getItem(KEY()); } catch (e) { return null; } };
+const save = v => { try { v ? localStorage.setItem(KEY(), v) : localStorage.removeItem(KEY()); } catch (e) {} };
+
+function renderMenu() {
+  const cats = ['Tất cả', ...new Set(MENU.map(m => m.category))];
+  $('#cats').innerHTML = cats.map(c => `<button class="${c === cat ? 'on' : ''}">${esc(c)}</button>`).join('');
+  $$('#cats button').forEach((b, i) => b.onclick = () => { cat = cats[i]; renderMenu(); });
+
+  const q = $('#search').value.trim().toLowerCase();
+  const list = MENU.filter(m => (cat === 'Tất cả' || m.category === cat) && (!q || m.name.toLowerCase().includes(q)));
+  $('#menu').innerHTML = list.map(m => `
+    <div class="mitem">
+      <img src="${esc(m.image_url || FALLBACK_IMG)}" alt="${esc(m.name)}" onerror="this.src='${FALLBACK_IMG}'">
+      <div style="flex:1">
+        <b>${esc(m.name)}</b>
+        <div class="small muted">${esc(m.description)}</div>
+        <div class="row" style="margin-top:8px">
+          ${m.sizes.map(s => `<button class="sm fit" data-id="${m.id}" data-s="${s.size}">+ ${s.size} · ${money(s.price)}</button>`).join('')}
+        </div>
+      </div>
+    </div>`).join('') || '<p class="muted">Không tìm thấy món phù hợp.</p>';
+
+  $$('#menu button').forEach(b => b.onclick = () => {
+    add(+b.dataset.id, b.dataset.s, 1);
+    toast('Đã thêm vào giỏ');
+  });
+}
+
+$('#search').oninput = renderMenu;
+
+function add(id, size, qty, note = '') {
+  const m = MENU.find(x => x.id === id);
+  const s = m.sizes.find(x => x.size === size) || m.sizes[0];
+  const ex = cart.find(l => l.item_id === id && l.size === s.size && (l.note || '') === note);
+  if (ex) ex.qty += qty;
+  else cart.push({ item_id: id, name: m.name, size: s.size, price: s.price, qty, note });
+  updFab();
+}
+
+function updFab() {
+  const sum = cart.reduce((a, l) => a + l.qty * l.price, 0);
+  const cnt = cart.reduce((a, l) => a + l.qty, 0);
+  $('#fab').classList.toggle('hide', !cart.length);
+  $('#fabCnt').textContent = cnt;
+  $('#fabSum').textContent = money(sum);
+}
+
+$('#btnPoints').onclick = () => {
+  const m = modal(`<h2>⭐ Tra cứu Điểm thành viên</h2>
+    <p class="small muted">Nhập số điện thoại bạn đã đăng ký tích điểm tại quán.</p>
+    <div class="row"><input id="lp" placeholder="VD: 0901234567" maxlength="10"><button class="fit" id="go">Tra cứu</button></div>
+    <div id="res" style="margin-top:14px"></div>`);
+  $('#go', m).onclick = tryRun(async () => {
+    const c = await api('/api/public/customer/' + encodeURIComponent($('#lp', m).value.trim()), { public: true });
+    if (!c) { $('#res', m).innerHTML = '<p class="muted">Chưa có dữ liệu tích điểm cho SĐT này.</p>'; return; }
+    $('#res', m).innerHTML = `<div class="card" style="background:var(--bg)">
+      <div class="row"><b>${esc(c.name || 'Khách hàng thân thiết')} (${esc(c.phone_masked)})</b><span class="tag ok fit">⭐ ${c.points} điểm</span></div>
+      <div class="small muted" style="margin-top:8px">Đơn gần đây:</div>
+      ${c.orders.map(o => `<div class="small">${o.code} · ${money(o.total - o.discount)} · ${o.created_at.slice(0, 16)}</div>`).join('') || '<div class="small muted">Chưa có đơn</div>'}
+    </div>`;
+  });
+};
+
+$('#fab').onclick = () => {
+  if (!TABLE) { toast('Vui lòng chọn bàn trước khi gửi đơn', true); showTablePicker(); return; }
+  const m = modal(`<h2>🛒 Giỏ hàng – Bàn ${esc(TABLE)}</h2>
+    <div id="cl"></div>
+    <label>Mã khuyến mãi</label>
+    <div class="row">
+      <input id="pcode" value="${activePromo ? esc(activePromo.code) : ''}" placeholder="Nhập mã (VD: CHAOMUNG10)" style="text-transform:uppercase">
+      <button class="ghost sm fit" id="chkP">Áp dụng</button>
+    </div>
+    ${PROMOS.length ? `<div class="chips" style="margin-top:6px">${PROMOS.map(p => `<button type="button" class="vp" data-c="${esc(p.code)}">🏷️ ${esc(p.code)}</button>`).join('')}</div>` : ''}
+    <div id="pmsg" class="small"></div>
+    <label>SĐT tích điểm (không bắt buộc)</label>
+    <input id="cphone" value="${me && me.phone ? esc(me.phone) : ''}" placeholder="Nhập SĐT 10 số để tích điểm" maxlength="10">
+    <label>Ghi chú chung cho quầy</label>
+    <input id="note" maxlength="200" placeholder="Ít đá, ít ngọt, giao nhanh...">
+    <div class="total"><span>Tổng thanh toán</span><span id="tt"></span></div>
+    <div class="row"><button class="ghost" id="back">Chọn thêm</button><button class="ok" id="send">Gửi đơn ngay</button></div>`);
+
+  const calcTotal = () => {
+    const sub = cart.reduce((a, l) => a + l.qty * l.price, 0);
+    let disc = 0;
+    if (activePromo && sub >= activePromo.min_order) {
+      disc = activePromo.type === 'PERCENT' ? Math.round(sub * activePromo.value / 100) : activePromo.value;
+      if (activePromo.max_discount > 0) disc = Math.min(disc, activePromo.max_discount);
+      disc = Math.min(disc, sub);
+    }
+    return { sub, disc, final: sub - disc };
+  };
+
+  const draw = () => {
+    $('#cl', m).innerHTML = cart.map((l, i) => `
+      <div class="cline">
+        <div class="nm">
+          <b>${esc(l.name)}</b> <span class="tag">${l.size}</span>
+          <div class="small muted">${money(l.price)} ${l.note ? `· <i>${esc(l.note)}</i>` : ''}</div>
+        </div>
+        <div class="qty">
+          <button class="ghost sm" data-n="${i}">📝</button>
+          <button class="ghost sm" data-i="${i}" data-d="-1">−</button>
+          <b>${l.qty}</b>
+          <button class="ghost sm" data-i="${i}" data-d="1">+</button>
+        </div>
+      </div>`).join('') || '<p class="muted">Giỏ trống</p>';
+    $$('#cl [data-i]', m).forEach(b => b.onclick = () => {
+      const l = cart[b.dataset.i]; l.qty += +b.dataset.d;
+      if (l.qty <= 0) cart.splice(b.dataset.i, 1);
+      draw(); updFab();
+    });
+    $$('#cl [data-n]', m).forEach(b => b.onclick = () => {
+      const l = cart[b.dataset.n];
+      const n = prompt(`Ghi chú cho ${l.name}:`, l.note || '');
+      if (n !== null) { l.note = n.trim(); draw(); }
+    });
+    const { disc, final } = calcTotal();
+    $('#tt', m).textContent = money(final) + (disc ? ` (đã giảm ${money(disc)})` : '');
+    $('#send', m).disabled = !cart.length;
+  };
+
+  const applyP = tryRun(async code => {
+    const sub = cart.reduce((a, l) => a + l.qty * l.price, 0);
+    if (!code) { activePromo = null; $('#pmsg', m).innerHTML = ''; draw(); return; }
+    activePromo = await api('/api/public/promo/check', { body: { code, subtotal: sub }, public: true });
+    $('#pmsg', m).innerHTML = `<span class="tag ok">✔ ${esc(activePromo.name)}</span>`;
+    draw();
+  });
+  $('#chkP', m).onclick = () => applyP($('#pcode', m).value.trim());
+  $$('.vp', m).forEach(b => b.onclick = () => { $('#pcode', m).value = b.dataset.c; applyP(b.dataset.c); });
+
+  draw();
+  $('#back', m).onclick = () => m.remove();
+  $('#send', m).onclick = tryRun(async () => {
+    const phone = $('#cphone', m).value.trim();
+    const r = await api('/api/public/orders', {
+      body: {
+        table_no: TABLE,
+        note: $('#note', m).value,
+        promo_code: activePromo ? activePromo.code : null,
+        customer: phone ? { phone, consent: true } : null,
+        items: cart.map(l => ({ item_id: l.item_id, size: l.size, qty: l.qty, note: l.note || undefined })),
+      },
+      public: true,
+    });
+    cart = []; activePromo = null; updFab(); m.remove(); save(r.code);
+    toast('Đã gửi đơn ' + r.code); poll();
+  });
+};
+
+async function poll() {
+  const code = saved();
+  if (!code) { $('#status').innerHTML = ''; return; }
+  try {
+    const o = await api('/api/public/orders/' + code, { public: true });
+    const paid = o.status === 'DA_THANH_TOAN';
+    const working = o.prep_status === 'DANG_LAM';
+    const done = o.prep_status === 'XONG';
+    const cancelled = o.status === 'DA_HUY';
+    $('#status').innerHTML = `<div class="card" style="border:2px solid var(--brand2)">
+      <div class="row"><b>🧾 Đơn ${o.code}</b><span class="fit">${cancelled ? '<span class="tag bad">Đã hủy</span>' : done ? '<span class="tag ok">Đã xong!</span>' : '<span class="tag info">Đang xử lý</span>'}</span></div>
+      ${!cancelled ? `<div class="steps">
+        <div class="step on">1. Đã gửi</div>
+        <div class="step ${paid ? 'on' : ''}">2. Thanh toán</div>
+        <div class="step ${working || done ? 'on' : ''}">3. Pha chế</div>
+        <div class="step ${done ? 'on' : ''}">4. Hoàn tất</div>
+      </div>` : ''}
+      <div class="small">${o.items.map(i => `${i.qty}× ${esc(i.name)} ${i.size}`).join(', ')} · <b>${money(o.total - (o.discount || 0))}</b></div>
+      ${o.qr ? `<details open style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;color:var(--brand)">📱 Quét mã thanh toán (${money(o.amount_due)})</summary>
+        <div style="text-align:center;margin-top:8px"><img src="${o.qr.url}" alt="Mã VietQR" style="width:220px;max-width:100%;border-radius:10px;border:1px solid var(--line)"></div>
+        <p class="small muted" style="text-align:center">Nội dung CK: <b>${o.code}</b>. Hoặc thanh toán tiền mặt tại quầy.</p></details>` : ''}
+      ${done ? `<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)">
+        <div class="small" style="font-weight:700">Đánh giá trải nghiệm của bạn:</div>
+        <div class="stars" id="fbStars">${[1,2,3,4,5].map(s => `<span data-s="${s}" class="on">★</span>`).join('')}</div>
+        <div class="row" style="margin-top:6px"><input id="fbTxt" placeholder="Nhận xét về đồ uống / phục vụ..."><button class="sm fit ok" id="fbSend">Gửi đánh giá</button></div>
+      </div>` : ''}
+      ${cancelled || done ? '<button class="ghost sm" id="newo" style="margin-top:10px">Gọi thêm đơn mới</button>' : ''}
+    </div>`;
+
+    if (done) {
+      let rating = 5;
+      $$('#fbStars span').forEach(sp => sp.onclick = () => {
+        rating = +sp.dataset.s;
+        $$('#fbStars span').forEach(x => x.classList.toggle('on', +x.dataset.s <= rating));
+      });
+      $('#fbSend').onclick = tryRun(async () => {
+        await api('/api/public/feedback', { body: { order_code: o.code, table_no: TABLE, rating, comment: $('#fbTxt').value }, public: true });
+        toast('Cảm ơn bạn đã đánh giá!');
+        $('#fbSend').disabled = true;
+      });
+    }
+    const n = $('#newo');
+    if (n) n.onclick = () => { save(null); poll(); };
+  } catch (e) { save(null); }
+}
+
+function showTablePicker() {
+  const m = modal(`<h2>Chọn bàn bạn đang ngồi</h2>
+    <div class="table-grid" style="margin:12px 0">
+      ${TABLES.map(t => `<div class="t-card" data-no="${esc(t.table_no)}"><b>${esc(t.name)}</b><div class="small muted">${esc(t.area)}</div></div>`).join('')}
+    </div>`);
+  $$('[data-no]', m).forEach(c => c.onclick = () => {
+    TABLE = c.dataset.no;
+    $('#tbl').textContent = 'Bàn ' + TABLE;
+    m.remove();
+    poll();
+  });
+}
+
+(async () => {
+  try { me = await api('/api/me', { public: true }); } catch (e) { me = null; }
+  if (me) {
+    $('#authBox').innerHTML = `<span class="small" style="opacity:.9">👤 ${esc(me.full_name)}</span><button class="link" id="btnOut">Đăng xuất</button>`;
+    $('#btnOut').onclick = async () => { await api('/api/logout', { body: {} }); location.reload(); };
+  } else {
+    $('#authBox').innerHTML = `<a href="/login.html" class="btn sm ghost" style="background:rgba(255,255,255,.15);color:#fff;border-color:rgba(255,255,255,.25)">Đăng nhập / Đăng ký</a>`;
+  }
+  const [r, promos] = await Promise.all([
+    api('/api/public/menu', { public: true }),
+    api('/api/public/promotions', { public: true }),
+  ]);
+  MENU = r.menu; TABLES = r.tables || []; PROMOS = promos || [];
+  $('#shop').textContent = '☕ ' + r.shop_name;
+  if (TABLE) $('#tbl').textContent = 'Bàn ' + TABLE;
+  else showTablePicker();
+  $('#tbl').style.cursor = 'pointer';
+  $('#tbl').onclick = showTablePicker;
+
+  renderMenu();
+  poll();
+  setInterval(poll, 5000);
+
+  chatBox($('#chat'), {
+    hello: 'Xin chào! Mình là trợ lý AI của Rovix Café. Bạn muốn gợi ý đồ uống theo khẩu vị hay đặt nhanh?',
+    suggestions: ['Gợi ý món không cà phê', 'Món nào ngon nhất?', 'Cho mình 2 bạc xỉu size L'],
+    onCart: (items, log) => {
+      const d = document.createElement('div'); d.className = 'msg bot';
+      d.innerHTML = '<b>🛒 Giỏ nháp gợi ý:</b> ' + items.map(i => `${i.qty}× ${esc(i.name)} ${i.size}`).join(', ') +
+        ' <button class="sm ok" style="margin-top:6px">Thêm vào giỏ</button>';
+      $('button', d).onclick = () => {
+        items.forEach(i => add(i.item_id, i.size, i.qty));
+        d.querySelector('button').remove();
+        toast('Đã thêm vào giỏ');
+      };
+      log.appendChild(d); log.scrollTop = 1e9;
+    },
+  });
+})().catch(e => toast(e.message, true));
+</script>
+</body>
+</html>

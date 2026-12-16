@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Pha chế (KDS) – Rovix Café</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="top" id="top"></div>
+<div class="bar">
+  <div class="col"><h3><span>🟡 Chờ làm</span><span id="c0" class="tag warn">0</span></h3><div id="l0"></div></div>
+  <div class="col"><h3><span>🔵 Đang pha chế</span><span id="c1" class="tag info">0</span></h3><div id="l1"></div></div>
+  <div class="col"><h3><span>🟢 Đã xong gần đây</span><span id="c2" class="tag ok">0</span></h3><div id="l2"></div></div>
+</div>
+
+<script src="js/common.js"></script>
+<script>
+const done = [];
+function card(o) {
+  const payTag = o.status === 'DA_THANH_TOAN' ? '<span class="tag ok">Đã thu tiền</span>' : '<span class="tag warn">Chờ thu tiền</span>';
+  const next = o.prep_status === 'MOI' ? 'DANG_LAM' : o.prep_status === 'DANG_LAM' ? 'XONG' : null;
+  const lbl = o.prep_status === 'MOI' ? '▶ Bắt đầu làm' : '✔ Hoàn tất pha chế';
+  return `<div class="ticket ${o.source === 'QR_BAN' ? 'qr' : ''}">
+    <div class="h">
+      <span>${esc(o.code)} · ${o.table_no ? 'Bàn ' + esc(o.table_no) : 'Mang về'}</span>
+      <span class="tag ${o.source === 'QR_BAN' ? 'info' : ''}">${o.source === 'QR_BAN' ? 'QR Bàn' : 'Tại quầy'}</span>
+    </div>
+    <div class="row" style="margin:6px 0">${payTag}<span class="fit small muted">${o.created_at.slice(11, 16)}</span></div>
+    <ul>
+      ${o.items.map(i => `<li><b>${i.qty}× ${esc(i.name)}</b> <span class="tag">${i.size}</span>${i.note ? `<div class="small" style="color:var(--warn)">↳ ${esc(i.note)}</div>` : ''}</li>`).join('')}
+    </ul>
+    ${o.note ? `<p class="small" style="background:var(--warn-bg);color:var(--warn);padding:6px 8px;border-radius:8px;margin:6px 0"><b>Ghi chú:</b> ${esc(o.note)}</p>` : ''}
+    ${next ? `<div class="row" style="margin-top:8px"><button class="sm ${next === 'XONG' ? 'ok' : ''}" data-id="${o.id}" data-p="${next}">${lbl}</button></div>` : ''}
+  </div>`;
+}
+
+async function load() {
+  const qs = await api('/api/bar');
+  const m = qs.filter(o => o.prep_status === 'MOI');
+  const d = qs.filter(o => o.prep_status === 'DANG_LAM');
+  $('#c0').textContent = m.length;
+  $('#c1').textContent = d.length;
+  $('#c2').textContent = done.length;
+  $('#l0').innerHTML = m.map(card).join('') || '<p class="muted small">Chưa có đơn mới</p>';
+  $('#l1').innerHTML = d.map(card).join('') || '<p class="muted small">Không có đơn đang làm</p>';
+  $('#l2').innerHTML = done.map(card).join('') || '<p class="muted small">Chưa có đơn xong</p>';
+  $$('[data-p]').forEach(b => b.onclick = tryRun(async () => {
+    const r = await api(`/api/orders/${b.dataset.id}/prep`, { body: { prep: b.dataset.p } });
+    if (b.dataset.p === 'XONG') { done.unshift(r); if (done.length > 10) done.pop(); }
+    load();
+  }));
+}
+
+initTop(['admin', 'thu_ngan', 'pha_che']).then(me => {
+  if (me) { load(); listen(t => { if (t === 'order') load(); }); }
+});
+</script>
+</body>
+</html>
